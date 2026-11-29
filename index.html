@@ -261,7 +261,7 @@
     <div class="modal-content">
       <h3>⚙️ Payal Setup & Training</h3>
       
-      <label>Gemini / Vertex API Key:</label>
+      <label>Gemini API Key:</label>
       <input type="text" id="apiKeyInput" placeholder="Apni API key paste karo" />
 
       <label>Local Language Dictionary (Payal ko apne words sikhao):</label>
@@ -279,7 +279,6 @@
 
   <script>
     const DEFAULT_KEY = "AQ.Ab8RN6Jb76G233qNDSNypCyIVmyQ9r9kExDnNOysCyYEg34tSQ";
-    // Overwrite old broken cached key if it exists
     let savedKey = localStorage.getItem('payal_api_key');
     if (!savedKey || savedKey.length < 20) {
       savedKey = DEFAULT_KEY;
@@ -416,22 +415,16 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    // Supports BOTH AQ. (Vertex AI Express) and AIza (Google AI Studio) keys!
+    // Updated with gemini-3.8-flash & auto model fallback
     async function callGeminiAPI(payload) {
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      const models = ['gemini-3.8-flash', 'gemini-3.0-flash', 'gemini-2.5-flash'];
       let lastError = 'Unknown error';
 
       for (const model of models) {
-        // Endpoint list: Vertex AI Express (for AQ. keys) + Standard Gemini API
-        const urls = apiKey.startsWith('AQ.')
-          ? [
-              `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-            ]
-          : [
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-              `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-            ];
+        const urls = [
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+        ];
 
         for (const url of urls) {
           try {
