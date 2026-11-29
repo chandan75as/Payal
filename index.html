@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Payal AI</title>
+  <title>Payal AI - Always Alive</title>
   <style>
     * {
       box-sizing: border-box;
@@ -44,26 +44,25 @@
       -webkit-text-fill-color: transparent;
     }
 
+    .header-actions { display: flex; gap: 8px; }
+
     .icon-btn {
       background: rgba(255,255,255,0.1);
       border: 1px solid rgba(255,255,255,0.2);
       color: #fff;
-      padding: 8px 14px;
+      padding: 8px 12px;
       border-radius: 12px;
       cursor: pointer;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       outline: none;
     }
-    .icon-btn:active {
-      transform: scale(0.95);
-      background: rgba(255,255,255,0.2);
-    }
+    .icon-btn:active { transform: scale(0.95); background: rgba(255,255,255,0.2); }
 
     .orb-container {
       display: flex;
       flex-direction: column;
       align-items: center;
-      margin: 12px 0;
+      margin: 10px 0;
     }
 
     .orb {
@@ -110,9 +109,14 @@
       text-align: center;
     }
 
-    .mic-badge {
+    .badges {
+      display: flex;
+      gap: 8px;
       margin-top: 6px;
-      font-size: 0.78rem;
+    }
+
+    .mic-badge {
+      font-size: 0.75rem;
       padding: 3px 10px;
       border-radius: 20px;
       background: rgba(255,255,255,0.08);
@@ -122,6 +126,11 @@
       background: rgba(255, 77, 109, 0.25);
       color: #ff8fa3;
       border: 1px solid rgba(255, 77, 109, 0.5);
+    }
+    .mic-badge.awake {
+      background: rgba(0, 245, 212, 0.18);
+      color: #00f5d4;
+      border: 1px solid rgba(0, 245, 212, 0.4);
     }
 
     .chat-box {
@@ -237,20 +246,24 @@
 
   <header>
     <h1>✨ Payal AI</h1>
-    <button class="icon-btn" onclick="openSettings()">⚙️ Settings</button>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="clearChat()">🗑️</button>
+      <button class="icon-btn" onclick="openSettings()">⚙️ Settings</button>
+    </div>
   </header>
 
   <div class="orb-container">
     <div class="orb" id="orb" onclick="toggleMicLoop()">
       <span style="font-size: 2.2rem;">🎙️</span>
     </div>
-    <div class="status-text" id="statusText">Mic dabao baat shuru karne ke liye</div>
-    <div class="mic-badge" id="micBadge">MIC: OFF</div>
+    <div class="status-text" id="statusText">Mic dabao — Payal lagatar zinda rahegi</div>
+    <div class="badges">
+      <div class="mic-badge" id="micBadge">MIC: OFF</div>
+      <div class="mic-badge" id="awakeBadge">SCREEN: NORMAL</div>
+    </div>
   </div>
 
-  <div class="chat-box" id="chatBox">
-    <div class="msg payal-msg">Hii! Main Payal hoon. Pehle upar ⚙️ Settings mein apni nayi API Key save karo, phir Mic ON karke baat karo! ❤️</div>
-  </div>
+  <div class="chat-box" id="chatBox"></div>
 
   <div class="controls">
     <input type="text" id="textInput" placeholder="Yahan likh kar bhi baat kar sakte ho..." onkeypress="if(event.key==='Enter') handleTextSend()" />
@@ -260,14 +273,13 @@
   <div class="modal" id="settingsModal">
     <div class="modal-content">
       <h3>⚙️ Payal Setup & Training</h3>
-      
-      <label>New Gemini API Key (Sirf phone mein save hogi):</label>
+      <label>New Gemini API Key:</label>
       <input type="password" id="apiKeyInput" placeholder="Apni nayi API key paste karo" />
 
       <label>Local Language Dictionary (Payal ko apne words sikhao):</label>
       <textarea id="localDictInput" rows="3" placeholder="Example: 'Kemon acho' = Kaise ho, 'Bhat khabi' = Khana khaoge"></textarea>
 
-      <label>MacroDroid Webhook URL (Optional):</label>
+      <label>MacroDroid Webhook URL (Background Control ke liye):</label>
       <input type="text" id="webhookInput" placeholder="https://trigger.macrodroid.com/..." />
 
       <div class="modal-actions">
@@ -282,15 +294,73 @@
     let localDict = localStorage.getItem('payal_local_dict') || '';
     let macroWebhook = localStorage.getItem('payal_webhook') || '';
     let detectedModel = localStorage.getItem('payal_active_model') || '';
-    let chatHistory = [];
+    let chatHistory = JSON.parse(localStorage.getItem('payal_chat_history') || '[]');
+    let savedMessages = JSON.parse(localStorage.getItem('payal_ui_messages') || '[]');
 
     const orb = document.getElementById('orb');
     const statusText = document.getElementById('statusText');
     const micBadge = document.getElementById('micBadge');
+    const awakeBadge = document.getElementById('awakeBadge');
     const chatBox = document.getElementById('chatBox');
+
+    // Restore previous chat on page reopen
+    if (savedMessages.length > 0) {
+      savedMessages.forEach(m => renderMessageUI(m.text, m.sender));
+    } else {
+      addMessage("Hii! Main Payal hoon. Ek baar Mic ON karo — jab tak 'Stop' nahi bologe main lagatar tumhari baat sunungi! ❤️", "payal");
+    }
 
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+    // Screen Wake Lock (Prevents phone screen from turning off while Payal is ON)
+    let wakeLock = null;
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          awakeBadge.innerText = "SCREEN: ALWAYS ON";
+          awakeBadge.classList.add('awake');
+          wakeLock.addEventListener('release', () => {
+            awakeBadge.innerText = "SCREEN: NORMAL";
+            awakeBadge.classList.remove('awake');
+          });
+        }
+      } catch (err) {}
+    }
+
+    function releaseWakeLock() {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+      awakeBadge.innerText = "SCREEN: NORMAL";
+      awakeBadge.classList.remove('awake');
+    }
+
+    // Re-acquire wake lock & mic if user returns to tab
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && micShouldStayOn) {
+        requestWakeLock();
+        if (!isSpeaking && !isRecognizing) {
+          try { recognition.start(); } catch (e) {}
+        }
+      }
+    });
+
+    // Auto-recover when internet comes back
+    window.addEventListener('online', () => {
+      if (micShouldStayOn) {
+        statusText.innerText = "Internet wapas aa gaya! Payal sun rahi hai...";
+        if (!isSpeaking && !isRecognizing) {
+          try { recognition.start(); } catch (e) {}
+        }
+      }
+    });
+
+    window.addEventListener('offline', () => {
+      statusText.innerText = "Internet gaya hai — wapas aate hi Payal khud chalu hogi...";
+    });
 
     function openSettings() {
       document.getElementById('apiKeyInput').value = apiKey;
@@ -305,15 +375,25 @@
       apiKey = document.getElementById('apiKeyInput').value.trim();
       localDict = document.getElementById('localDictInput').value.trim();
       macroWebhook = document.getElementById('webhookInput').value.trim();
-      detectedModel = ''; // Reset model cache on new key
+      detectedModel = '';
       localStorage.setItem('payal_api_key', apiKey);
       localStorage.setItem('payal_local_dict', localDict);
       localStorage.setItem('payal_webhook', macroWebhook);
       localStorage.removeItem('payal_active_model');
       closeSettings();
-      addMessage("Nayi Settings save ho gayi! Ab Mic dabao ya message bhejo.", "payal");
+      addMessage("Settings save ho gayi!", "payal");
     }
 
+    function clearChat() {
+      chatHistory = [];
+      savedMessages = [];
+      localStorage.removeItem('payal_chat_history');
+      localStorage.removeItem('payal_ui_messages');
+      chatBox.innerHTML = '';
+      addMessage("Purani chat clear ho gayi! Nayi baat shuru karo.", "payal");
+    }
+
+    // Continuous Self-Healing Speech Recognition
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition;
     let micShouldStayOn = false;
@@ -329,22 +409,31 @@
       recognition.onstart = () => {
         isRecognizing = true;
         orb.classList.add('listening');
-        statusText.innerText = "Payal sun rahi hai... bolo...";
+        statusText.innerText = "Payal sun rahi hai... (Band karne ke liye 'Stop' bolo)";
       };
 
       recognition.onresult = (event) => {
         const transcript = event.results[0][0].transcript.trim();
-        if (transcript) {
-          addMessage(transcript, 'user');
-          processUserInput(transcript);
+        if (!transcript) return;
+
+        addMessage(transcript, 'user');
+
+        // Voice Stop Command Check
+        const lower = transcript.toLowerCase();
+        if (lower === 'stop' || lower === 'payal stop' || lower === 'ruk jao' || lower === 'band ho jao') {
+          stopEverything();
+          addMessage("Theek hai, main ruk gayi. Jab baat karni ho mic daba dena!", "payal");
+          speakHindi("Theek hai, main ruk gayi.", false);
+          return;
         }
+
+        processUserInput(transcript);
       };
 
       recognition.onerror = (event) => {
         isRecognizing = false;
         if (event.error === 'not-allowed') {
-          micShouldStayOn = false;
-          updateMicUI();
+          stopEverything();
           statusText.innerText = "Mic permission block hai! Chrome settings se allow karo.";
         }
       };
@@ -357,16 +446,21 @@
             if (micShouldStayOn && !isSpeaking && !isRecognizing) {
               try { recognition.start(); } catch (e) {}
             }
-          }, 250);
-        } else if (!micShouldStayOn) {
-          statusText.innerText = "Mic OFF hai. Baat karne ke liye dabao.";
+          }, 200);
         }
       };
     }
 
+    // Watchdog Timer: Every 1.5s checks if mic died unexpectedly and revives it
+    setInterval(() => {
+      if (micShouldStayOn && !isSpeaking && !isRecognizing && navigator.onLine) {
+        try { recognition.start(); } catch (e) {}
+      }
+    }, 1500);
+
     function updateMicUI() {
       if (micShouldStayOn) {
-        micBadge.innerText = "MIC: ON (Continuous)";
+        micBadge.innerText = "MIC: LIVE (24/7 LOOP)";
         micBadge.classList.add('active');
       } else {
         micBadge.innerText = "MIC: OFF";
@@ -375,27 +469,34 @@
       }
     }
 
+    function stopEverything() {
+      micShouldStayOn = false;
+      updateMicUI();
+      releaseWakeLock();
+      try { recognition.stop(); } catch (e) {}
+      window.speechSynthesis.cancel();
+      isSpeaking = false;
+      orb.classList.remove('speaking');
+      statusText.innerText = "Payal ruk gayi hai. Dubara chalane ke liye Mic dabao.";
+    }
+
     function toggleMicLoop() {
       if (!apiKey) {
         openSettings();
-        alert("Pehle Settings mein apni nayi API Key dalo!");
+        alert("Pehle Settings mein apni API Key dalo!");
         return;
       }
-      micShouldStayOn = !micShouldStayOn;
-      updateMicUI();
-
       if (micShouldStayOn) {
+        stopEverything();
+      } else {
+        micShouldStayOn = true;
+        updateMicUI();
+        requestWakeLock();
         window.speechSynthesis.cancel();
         isSpeaking = false;
         if (!isRecognizing) {
           try { recognition.start(); } catch (e) {}
         }
-      } else {
-        try { recognition.stop(); } catch (e) {}
-        window.speechSynthesis.cancel();
-        isSpeaking = false;
-        orb.classList.remove('speaking');
-        statusText.innerText = "Mic OFF kar diya gaya hai.";
       }
     }
 
@@ -405,7 +506,7 @@
       if (!text) return;
       if (!apiKey) {
         openSettings();
-        alert("Pehle Settings mein apni nayi API Key dalo!");
+        alert("Pehle Settings mein apni API Key dalo!");
         return;
       }
       input.value = '';
@@ -413,7 +514,7 @@
       processUserInput(text);
     }
 
-    function addMessage(text, sender) {
+    function renderMessageUI(text, sender) {
       const div = document.createElement('div');
       div.className = `msg ${sender === 'user' ? 'user-msg' : 'payal-msg'}`;
       div.innerText = text;
@@ -421,9 +522,15 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    // Automatically discover active models for the user's API key
+    function addMessage(text, sender) {
+      renderMessageUI(text, sender);
+      savedMessages.push({ text, sender });
+      if (savedMessages.length > 40) savedMessages.shift();
+      localStorage.setItem('payal_ui_messages', JSON.stringify(savedMessages));
+    }
+
     async function getAvailableModels() {
-      const defaults = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-1.5-flash'];
+      const defaults = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
         const data = await res.json();
@@ -475,6 +582,11 @@
     }
 
     async function processUserInput(userText) {
+      if (!navigator.onLine) {
+        addMessage("Abhi internet band hai, net aate hi baat karte hain!", "payal");
+        return;
+      }
+
       statusText.innerText = "Payal soch rahi hai...";
 
       const systemInstruction = `Tumhara naam Payal hai. Tum user ki personal AI assistant aur close companion ho.
@@ -485,7 +597,7 @@
       ACTION_JSON:{"action":"open_whatsapp","target":"","message":""}
       Supported actions: "open_whatsapp", "whatsapp_msg" (target=contact_name, message=text_to_send), "open_youtube" (target=search_query), "google_search" (target=query), "none"`;
 
-      const tempHistory = [...chatHistory, { role: "user", parts: [{ text: userText }] }];
+      const tempHistory = [...chatHistory.slice(-16), { role: "user", parts: [{ text: userText }] }];
 
       try {
         let reply = await callGeminiAPI({
@@ -495,6 +607,8 @@
 
         chatHistory.push({ role: "user", parts: [{ text: userText }] });
         chatHistory.push({ role: "model", parts: [{ text: reply }] });
+        if (chatHistory.length > 20) chatHistory = chatHistory.slice(-20);
+        localStorage.setItem('payal_chat_history', JSON.stringify(chatHistory));
 
         let actionObj = null;
         if (reply.includes("ACTION_JSON:")) {
@@ -506,14 +620,14 @@
         }
 
         addMessage(reply, 'payal');
-        speakHindi(reply);
+        speakHindi(reply, true);
 
         if (actionObj && actionObj.action !== "none") {
           executePhoneAction(actionObj);
         }
 
       } catch (error) {
-        statusText.innerText = "Error aaya hai!";
+        statusText.innerText = "Error aaya hai, par mic abhi bhi ON hai...";
         addMessage(`⚠️ Error: ${error.message}`, "payal");
       }
     }
@@ -539,7 +653,7 @@
       }, 1500);
     }
 
-    function speakHindi(text) {
+    function speakHindi(text, resumeAfter = true) {
       window.speechSynthesis.cancel();
       isSpeaking = true;
 
@@ -565,18 +679,16 @@
       utterance.onend = () => {
         isSpeaking = false;
         orb.classList.remove('speaking');
-        if (micShouldStayOn) {
+        if (resumeAfter && micShouldStayOn) {
           statusText.innerText = "Payal sun rahi hai... bolo...";
           try { recognition.start(); } catch (e) {}
-        } else {
-          statusText.innerText = "Mic OFF hai. Baat karne ke liye dabao.";
         }
       };
 
       utterance.onerror = () => {
         isSpeaking = false;
         orb.classList.remove('speaking');
-        if (micShouldStayOn) {
+        if (resumeAfter && micShouldStayOn) {
           try { recognition.start(); } catch (e) {}
         }
       };
