@@ -62,44 +62,89 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      margin: 10px 0;
+      margin: 8px 0;
     }
 
+    /* Beautiful Avatar Frame for Transparent PNG */
     .orb {
-      width: 135px;
-      height: 135px;
+      position: relative;
+      width: 155px;
+      height: 155px;
       border-radius: 50%;
-      background: radial-gradient(circle, #ff758c 0%, #7a28cb 60%, #1b1035 100%);
-      box-shadow: 0 0 35px rgba(255, 117, 140, 0.5), 0 0 70px rgba(122, 40, 203, 0.35);
+      background: radial-gradient(circle at 50% 35%, rgba(255, 126, 179, 0.55) 0%, rgba(122, 40, 203, 0.45) 58%, rgba(15, 10, 32, 0.95) 100%);
+      box-shadow: 0 0 30px rgba(255, 117, 140, 0.45), inset 0 0 22px rgba(161, 140, 209, 0.5);
+      border: 2px solid rgba(255, 158, 187, 0.45);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: transform 0.25s ease, box-shadow 0.25s ease;
+      overflow: hidden;
+      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
       outline: none;
     }
+
+    /* Subtle ambient aura behind PNG */
+    .orb::before {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, transparent, rgba(255, 117, 140, 0.45), rgba(0, 245, 212, 0.35), transparent);
+      z-index: 0;
+      animation: spinAura 6s linear infinite;
+    }
+
+    .orb::after {
+      content: "";
+      position: absolute;
+      inset: 3px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 30%, #2d1854 0%, #120924 85%);
+      z-index: 1;
+    }
+
+    .orb img {
+      position: relative;
+      z-index: 2;
+      width: 92%;
+      height: 92%;
+      object-fit: contain;
+      object-position: bottom center;
+      border-radius: 50%;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6));
+      transition: transform 0.25s ease;
+    }
+
     .orb:active { transform: scale(0.94); }
 
+    /* Listening State: Bada-Chhota Pulse + Pink Glow */
     .orb.listening {
-      animation: pulse 1.2s infinite;
-      box-shadow: 0 0 50px #ff4d6d, 0 0 95px #ff758c;
-      border: 2px solid #ff9ebb;
+      animation: pulseZoom 1.1s infinite ease-in-out;
+      box-shadow: 0 0 45px rgba(255, 77, 109, 0.85), 0 0 85px rgba(255, 117, 140, 0.55);
+      border-color: #ff8fa3;
     }
 
+    /* Speaking State: Bada-Chhota Wave + Cyan/Purple Glow */
     .orb.speaking {
-      animation: speakWave 0.55s infinite alternate;
-      box-shadow: 0 0 55px #00f5d4, 0 0 95px #9b5de5;
+      animation: speakZoom 0.65s infinite alternate ease-in-out;
+      box-shadow: 0 0 50px rgba(0, 245, 212, 0.75), 0 0 90px rgba(155, 93, 229, 0.65);
+      border-color: #00f5d4;
     }
 
-    @keyframes pulse {
+    @keyframes spinAura {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    @keyframes pulseZoom {
       0% { transform: scale(1); }
-      50% { transform: scale(1.09); }
+      50% { transform: scale(1.11); }
       100% { transform: scale(1); }
     }
 
-    @keyframes speakWave {
+    @keyframes speakZoom {
       0% { transform: scale(0.97); }
-      100% { transform: scale(1.08); }
+      100% { transform: scale(1.12); }
     }
 
     .status-text {
@@ -254,9 +299,9 @@
 
   <div class="orb-container">
     <div class="orb" id="orb" onclick="toggleMicLoop()">
-      <span style="font-size: 2.2rem;">🎙️</span>
+      <img id="payalAvatar" src="https://iili.io/oBLxqWg.png" alt="Payal AI" />
     </div>
-    <div class="status-text" id="statusText">Mic dabao — Payal lagatar zinda rahegi</div>
+    <div class="status-text" id="statusText">Payal par tap karo — wo lagatar zinda rahegi</div>
     <div class="badges">
       <div class="mic-badge" id="micBadge">MIC: OFF</div>
       <div class="mic-badge" id="awakeBadge">SCREEN: NORMAL</div>
@@ -289,7 +334,13 @@
     </div>
   </div>
 
+  <!-- External Brain File Connected -->
+  <script src="brain.js"></script>
+
   <script>
+    const PAYAL_IMG_NORMAL = "https://iili.io/oBLxqWg.png";
+    const PAYAL_IMG_ACTIVE = "https://iili.io/oBLzt6b.png";
+
     let apiKey = (localStorage.getItem('payal_api_key') || '').trim();
     let localDict = localStorage.getItem('payal_local_dict') || '';
     let macroWebhook = localStorage.getItem('payal_webhook') || '';
@@ -298,22 +349,41 @@
     let savedMessages = JSON.parse(localStorage.getItem('payal_ui_messages') || '[]');
 
     const orb = document.getElementById('orb');
+    const payalAvatar = document.getElementById('payalAvatar');
     const statusText = document.getElementById('statusText');
     const micBadge = document.getElementById('micBadge');
     const awakeBadge = document.getElementById('awakeBadge');
     const chatBox = document.getElementById('chatBox');
 
+    // Preload active image so switching is instant
+    const preloadActive = new Image();
+    preloadActive.src = PAYAL_IMG_ACTIVE;
+
+    function setAvatarMode(mode) {
+      // mode: 'normal' | 'listening' | 'speaking'
+      orb.classList.remove('listening', 'speaking');
+      if (mode === 'listening') {
+        payalAvatar.src = PAYAL_IMG_ACTIVE;
+        orb.classList.add('listening');
+      } else if (mode === 'speaking') {
+        payalAvatar.src = PAYAL_IMG_ACTIVE;
+        orb.classList.add('speaking');
+      } else {
+        payalAvatar.src = PAYAL_IMG_NORMAL;
+      }
+    }
+
     // Restore previous chat on page reopen
     if (savedMessages.length > 0) {
       savedMessages.forEach(m => renderMessageUI(m.text, m.sender));
     } else {
-      addMessage("Hii! Main Payal hoon. Ek baar Mic ON karo — jab tak 'Stop' nahi bologe main lagatar tumhari baat sunungi! ❤️", "payal");
+      addMessage("Hii! Main Payal hoon. Ek baar mujh par tap karo — jab tak 'Stop' nahi bologe main lagatar tumhari baat sunungi! ❤️", "payal");
     }
 
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
-    // Screen Wake Lock (Prevents phone screen from turning off while Payal is ON)
+    // Screen Wake Lock
     let wakeLock = null;
     async function requestWakeLock() {
       try {
@@ -338,7 +408,6 @@
       awakeBadge.classList.remove('awake');
     }
 
-    // Re-acquire wake lock & mic if user returns to tab
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && micShouldStayOn) {
         requestWakeLock();
@@ -348,7 +417,6 @@
       }
     });
 
-    // Auto-recover when internet comes back
     window.addEventListener('online', () => {
       if (micShouldStayOn) {
         statusText.innerText = "Internet wapas aa gaya! Payal sun rahi hai...";
@@ -408,7 +476,7 @@
 
       recognition.onstart = () => {
         isRecognizing = true;
-        orb.classList.add('listening');
+        setAvatarMode('listening');
         statusText.innerText = "Payal sun rahi hai... (Band karne ke liye 'Stop' bolo)";
       };
 
@@ -418,11 +486,10 @@
 
         addMessage(transcript, 'user');
 
-        // Voice Stop Command Check
         const lower = transcript.toLowerCase();
         if (lower === 'stop' || lower === 'payal stop' || lower === 'ruk jao' || lower === 'band ho jao') {
           stopEverything();
-          addMessage("Theek hai, main ruk gayi. Jab baat karni ho mic daba dena!", "payal");
+          addMessage("Theek hai, main ruk gayi. Jab baat karni ho mujh par tap kar dena!", "payal");
           speakHindi("Theek hai, main ruk gayi.", false);
           return;
         }
@@ -432,6 +499,7 @@
 
       recognition.onerror = (event) => {
         isRecognizing = false;
+        if (!isSpeaking) setAvatarMode('normal');
         if (event.error === 'not-allowed') {
           stopEverything();
           statusText.innerText = "Mic permission block hai! Chrome settings se allow karo.";
@@ -440,7 +508,7 @@
 
       recognition.onend = () => {
         isRecognizing = false;
-        orb.classList.remove('listening');
+        if (!isSpeaking) setAvatarMode('normal');
         if (micShouldStayOn && !isSpeaking) {
           setTimeout(() => {
             if (micShouldStayOn && !isSpeaking && !isRecognizing) {
@@ -451,7 +519,6 @@
       };
     }
 
-    // Watchdog Timer: Every 1.5s checks if mic died unexpectedly and revives it
     setInterval(() => {
       if (micShouldStayOn && !isSpeaking && !isRecognizing && navigator.onLine) {
         try { recognition.start(); } catch (e) {}
@@ -465,7 +532,7 @@
       } else {
         micBadge.innerText = "MIC: OFF";
         micBadge.classList.remove('active');
-        orb.classList.remove('listening');
+        setAvatarMode('normal');
       }
     }
 
@@ -476,8 +543,8 @@
       try { recognition.stop(); } catch (e) {}
       window.speechSynthesis.cancel();
       isSpeaking = false;
-      orb.classList.remove('speaking');
-      statusText.innerText = "Payal ruk gayi hai. Dubara chalane ke liye Mic dabao.";
+      setAvatarMode('normal');
+      statusText.innerText = "Payal ruk gayi hai. Dubara chalane ke liye tap karo.";
     }
 
     function toggleMicLoop() {
@@ -589,7 +656,13 @@
 
       statusText.innerText = "Payal soch rahi hai...";
 
+      // Read external brain.js memory & secret keywords if loaded
+      const externalBrainData = (typeof PAYAL_BRAIN !== 'undefined' && typeof PAYAL_BRAIN.buildBrainPrompt === 'function')
+        ? PAYAL_BRAIN.buildBrainPrompt(userText)
+        : "";
+
       const systemInstruction = `Tumhara naam Payal hai. Tum user ki personal AI assistant aur close companion ho.
+      ${externalBrainData}
       Rules:
       1. Hamesha natural, sweet aur caring Hindi (Hinglish script mein) mein chhote aur clear jawab do (2-3 sentences max) taaki bolne mein achha lage.
       2. Agar user ne local language words sikhaye hain toh unhe samjho aur use karo: [${localDict}]
@@ -671,14 +744,13 @@
       if (hindiFemale) utterance.voice = hindiFemale;
 
       utterance.onstart = () => {
-        orb.classList.remove('listening');
-        orb.classList.add('speaking');
+        setAvatarMode('speaking');
         statusText.innerText = "Payal bol rahi hai...";
       };
 
       utterance.onend = () => {
         isSpeaking = false;
-        orb.classList.remove('speaking');
+        setAvatarMode('normal');
         if (resumeAfter && micShouldStayOn) {
           statusText.innerText = "Payal sun rahi hai... bolo...";
           try { recognition.start(); } catch (e) {}
@@ -687,7 +759,7 @@
 
       utterance.onerror = () => {
         isSpeaking = false;
-        orb.classList.remove('speaking');
+        setAvatarMode('normal');
         if (resumeAfter && micShouldStayOn) {
           try { recognition.start(); } catch (e) {}
         }
