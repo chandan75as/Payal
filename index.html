@@ -59,7 +59,6 @@
       background: rgba(255,255,255,0.2);
     }
 
-    /* Glowing Orb */
     .orb-container {
       display: flex;
       flex-direction: column;
@@ -80,9 +79,7 @@
       transition: transform 0.25s ease, box-shadow 0.25s ease;
       outline: none;
     }
-    .orb:active {
-      transform: scale(0.94);
-    }
+    .orb:active { transform: scale(0.94); }
 
     .orb.listening {
       animation: pulse 1.2s infinite;
@@ -127,7 +124,6 @@
       border: 1px solid rgba(255, 77, 109, 0.5);
     }
 
-    /* Chat Box */
     .chat-box {
       width: 100%;
       max-width: 480px;
@@ -166,7 +162,6 @@
       border-bottom-left-radius: 2px;
     }
 
-    /* Controls */
     .controls {
       width: 100%;
       max-width: 480px;
@@ -174,7 +169,7 @@
       gap: 8px;
     }
 
-    input[type="text"], input[type="password"], textarea {
+    input[type="text"], textarea {
       user-select: text;
       outline: none;
     }
@@ -186,7 +181,7 @@
       border: 1px solid rgba(255,255,255,0.2);
       background: rgba(255,255,255,0.08);
       color: #fff;
-      font-size: 16px; /* Prevents iOS/Android auto-zoom on focus */
+      font-size: 16px;
     }
 
     .send-btn {
@@ -199,11 +194,8 @@
       cursor: pointer;
       outline: none;
     }
-    .send-btn:active {
-      transform: scale(0.95);
-    }
+    .send-btn:active { transform: scale(0.95); }
 
-    /* Settings Modal */
     .modal {
       display: none;
       position: fixed;
@@ -265,12 +257,11 @@
     <button class="send-btn" onclick="handleTextSend()">Send</button>
   </div>
 
-  <!-- Settings Modal -->
   <div class="modal" id="settingsModal">
     <div class="modal-content">
       <h3>⚙️ Payal Setup & Training</h3>
       
-      <label>Gemini API Key:</label>
+      <label>Gemini / Vertex API Key:</label>
       <input type="text" id="apiKeyInput" placeholder="Apni API key paste karo" />
 
       <label>Local Language Dictionary (Payal ko apne words sikhao):</label>
@@ -287,9 +278,15 @@
   </div>
 
   <script>
-    // Pre-loaded API Key (changeable from Settings anytime)
     const DEFAULT_KEY = "AQ.Ab8RN6Jb76G233qNDSNypCyIVmyQ9r9kExDnNOysCyYEg34tSQ";
-    let apiKey = (localStorage.getItem('payal_api_key') || DEFAULT_KEY).trim();
+    // Overwrite old broken cached key if it exists
+    let savedKey = localStorage.getItem('payal_api_key');
+    if (!savedKey || savedKey.length < 20) {
+      savedKey = DEFAULT_KEY;
+      localStorage.setItem('payal_api_key', savedKey);
+    }
+
+    let apiKey = savedKey.trim();
     let localDict = localStorage.getItem('payal_local_dict') || '';
     let macroWebhook = localStorage.getItem('payal_webhook') || '';
     let chatHistory = [];
@@ -299,9 +296,8 @@
     const micBadge = document.getElementById('micBadge');
     const chatBox = document.getElementById('chatBox');
 
-    // Prevent pinch zoom on mobile browsers
-    document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
-    document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
     function openSettings() {
       document.getElementById('apiKeyInput').value = apiKey;
@@ -320,20 +316,19 @@
       localStorage.setItem('payal_local_dict', localDict);
       localStorage.setItem('payal_webhook', macroWebhook);
       closeSettings();
-      addMessage("Settings save ho gayi! Ab mujhse baat karo.", "payal");
+      addMessage("Settings save ho gayi!", "payal");
     }
 
-    // Continuous Speech Recognition Setup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition;
-    let micShouldStayOn = false; // User controlled toggle
+    let micShouldStayOn = false;
     let isRecognizing = false;
     let isSpeaking = false;
 
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.lang = 'hi-IN';
-      recognition.continuous = false; // Auto-restarts cleanly per sentence
+      recognition.continuous = false;
       recognition.interimResults = false;
 
       recognition.onstart = () => {
@@ -362,7 +357,6 @@
       recognition.onend = () => {
         isRecognizing = false;
         orb.classList.remove('listening');
-        // Agar user ne mic OFF nahi kiya aur Payal abhi bol nahi rahi, toh turant wapas sunna shuru karo
         if (micShouldStayOn && !isSpeaking) {
           setTimeout(() => {
             if (micShouldStayOn && !isSpeaking && !isRecognizing) {
@@ -373,8 +367,6 @@
           statusText.innerText = "Mic OFF hai. Baat karne ke liye dabao.";
         }
       };
-    } else {
-      statusText.innerText = "Browser voice support nahi karta, Chrome use karo.";
     }
 
     function updateMicUI() {
@@ -389,10 +381,6 @@
     }
 
     function toggleMicLoop() {
-      if (!apiKey) {
-        openSettings();
-        return;
-      }
       micShouldStayOn = !micShouldStayOn;
       updateMicUI();
 
@@ -428,42 +416,40 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    // Call Gemini API (supports both AI Studio API Key & Bearer/Vertex Token)
+    // Supports BOTH AQ. (Vertex AI Express) and AIza (Google AI Studio) keys!
     async function callGeminiAPI(payload) {
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
       let lastError = 'Unknown error';
 
       for (const model of models) {
-        try {
-          // Try standard ?key= first
-          let response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
+        // Endpoint list: Vertex AI Express (for AQ. keys) + Standard Gemini API
+        const urls = apiKey.startsWith('AQ.')
+          ? [
+              `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+            ]
+          : [
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+              `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+            ];
 
-          let data = await response.json();
-
-          // If key error and token starts with AQ., try Bearer header
-          if (!response.ok && apiKey.startsWith('AQ.')) {
-            response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        for (const url of urls) {
+          try {
+            const response = await fetch(url, {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-              },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload)
             });
-            data = await response.json();
-          }
 
-          if (response.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
-            return data.candidates[0].content.parts[0].text;
-          } else {
-            lastError = data.error?.message || `HTTP ${response.status}`;
+            const data = await response.json();
+            if (response.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+              return data.candidates[0].content.parts[0].text;
+            } else {
+              lastError = data.error?.message || `HTTP ${response.status}`;
+            }
+          } catch (err) {
+            lastError = err.message;
           }
-        } catch (err) {
-          lastError = err.message;
         }
       }
       throw new Error(lastError);
@@ -478,12 +464,7 @@
       2. Agar user ne local language words sikhaye hain toh unhe samjho aur use karo: [${localDict}]
       3. Agar user koi phone action karne bole (jaise WhatsApp kholna, message bhejna, YouTube kholna, Google search karna), toh apne jawab ke bilkul end mein ek JSON action tag zaroor lagao is format mein:
       ACTION_JSON:{"action":"open_whatsapp","target":"","message":""}
-      Supported actions:
-      - "open_whatsapp"
-      - "whatsapp_msg" (target=contact_name, message=text_to_send)
-      - "open_youtube" (target=search_query)
-      - "google_search" (target=query)
-      - "none"`;
+      Supported actions: "open_whatsapp", "whatsapp_msg" (target=contact_name, message=text_to_send), "open_youtube" (target=search_query), "google_search" (target=query), "none"`;
 
       const tempHistory = [...chatHistory, { role: "user", parts: [{ text: userText }] }];
 
@@ -513,8 +494,8 @@
         }
 
       } catch (error) {
-        statusText.innerText = "API Error!";
-        addMessage(`⚠️ Error: ${error.message}\n(Agar API key invalid dikhaye toh aistudio.google.com se 'AIzaSy...' wali key bana kar Settings mein dalo)`, "payal");
+        statusText.innerText = "Error aaya hai!";
+        addMessage(`⚠️ Error: ${error.message}`, "payal");
       }
     }
 
@@ -543,7 +524,6 @@
       window.speechSynthesis.cancel();
       isSpeaking = true;
 
-      // Pause mic while Payal speaks so she doesn't hear herself
       if (isRecognizing) {
         try { recognition.stop(); } catch (e) {}
       }
@@ -566,7 +546,6 @@
       utterance.onend = () => {
         isSpeaking = false;
         orb.classList.remove('speaking');
-        // Resume continuous listening if mic is still ON
         if (micShouldStayOn) {
           statusText.innerText = "Payal sun rahi hai... bolo...";
           try { recognition.start(); } catch (e) {}
@@ -588,4 +567,3 @@
   </script>
 </body>
 </html>
-
