@@ -169,7 +169,7 @@
       gap: 8px;
     }
 
-    input[type="text"], textarea {
+    input[type="text"], input[type="password"], textarea {
       user-select: text;
       outline: none;
     }
@@ -249,7 +249,7 @@
   </div>
 
   <div class="chat-box" id="chatBox">
-    <div class="msg payal-msg">Hii! Main Payal hoon. Mic ON karo, main lagatar tumhari baat sunungi! ❤️</div>
+    <div class="msg payal-msg">Hii! Main Payal hoon. Pehle upar ⚙️ Settings mein apni nayi API Key save karo, phir Mic ON karke baat karo! ❤️</div>
   </div>
 
   <div class="controls">
@@ -261,8 +261,8 @@
     <div class="modal-content">
       <h3>⚙️ Payal Setup & Training</h3>
       
-      <label>Gemini API Key:</label>
-      <input type="text" id="apiKeyInput" placeholder="Apni API key paste karo" />
+      <label>New Gemini API Key (Sirf phone mein save hogi):</label>
+      <input type="password" id="apiKeyInput" placeholder="Apni nayi API key paste karo" />
 
       <label>Local Language Dictionary (Payal ko apne words sikhao):</label>
       <textarea id="localDictInput" rows="3" placeholder="Example: 'Kemon acho' = Kaise ho, 'Bhat khabi' = Khana khaoge"></textarea>
@@ -278,16 +278,10 @@
   </div>
 
   <script>
-    const DEFAULT_KEY = "AQ.Ab8RN6JdEk6A6z_wJy31Dyf_cVyB2NN8TU_G7E66t48uCrMMRg";
-    let savedKey = localStorage.getItem('payal_api_key');
-    if (!savedKey || savedKey.length < 20) {
-      savedKey = DEFAULT_KEY;
-      localStorage.setItem('payal_api_key', savedKey);
-    }
-
-    let apiKey = savedKey.trim();
+    let apiKey = (localStorage.getItem('payal_api_key') || '').trim();
     let localDict = localStorage.getItem('payal_local_dict') || '';
     let macroWebhook = localStorage.getItem('payal_webhook') || '';
+    let detectedModel = localStorage.getItem('payal_active_model') || '';
     let chatHistory = [];
 
     const orb = document.getElementById('orb');
@@ -311,11 +305,13 @@
       apiKey = document.getElementById('apiKeyInput').value.trim();
       localDict = document.getElementById('localDictInput').value.trim();
       macroWebhook = document.getElementById('webhookInput').value.trim();
+      detectedModel = ''; // Reset model cache on new key
       localStorage.setItem('payal_api_key', apiKey);
       localStorage.setItem('payal_local_dict', localDict);
       localStorage.setItem('payal_webhook', macroWebhook);
+      localStorage.removeItem('payal_active_model');
       closeSettings();
-      addMessage("Settings save ho gayi!", "payal");
+      addMessage("Nayi Settings save ho gayi! Ab Mic dabao ya message bhejo.", "payal");
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -380,6 +376,11 @@
     }
 
     function toggleMicLoop() {
+      if (!apiKey) {
+        openSettings();
+        alert("Pehle Settings mein apni nayi API Key dalo!");
+        return;
+      }
       micShouldStayOn = !micShouldStayOn;
       updateMicUI();
 
@@ -402,6 +403,11 @@
       const input = document.getElementById('textInput');
       const text = input.value.trim();
       if (!text) return;
+      if (!apiKey) {
+        openSettings();
+        alert("Pehle Settings mein apni nayi API Key dalo!");
+        return;
+      }
       input.value = '';
       addMessage(text, 'user');
       processUserInput(text);
@@ -415,12 +421,28 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    // Updated with gemini-3.8-flash & auto model fallback
+    // Automatically discover active models for the user's API key
+    async function getAvailableModels() {
+      const defaults = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-1.5-flash'];
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.models)) {
+          const valid = data.models
+            .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => m.name.replace('models/', ''))
+            .filter(name => name.includes('flash') || name.includes('gemini'));
+          if (valid.length > 0) return [...new Set([...valid, ...defaults])];
+        }
+      } catch (e) {}
+      return defaults;
+    }
+
     async function callGeminiAPI(payload) {
-      const models = ['gemini-3.8-flash', 'gemini-3.0-flash', 'gemini-2.5-flash'];
+      const candidateModels = detectedModel ? [detectedModel] : await getAvailableModels();
       let lastError = 'Unknown error';
 
-      for (const model of models) {
+      for (const model of candidateModels) {
         const urls = [
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
           `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
@@ -436,6 +458,8 @@
 
             const data = await response.json();
             if (response.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+              detectedModel = model;
+              localStorage.setItem('payal_active_model', model);
               return data.candidates[0].content.parts[0].text;
             } else {
               lastError = data.error?.message || `HTTP ${response.status}`;
@@ -445,6 +469,8 @@
           }
         }
       }
+      detectedModel = '';
+      localStorage.removeItem('payal_active_model');
       throw new Error(lastError);
     }
 
